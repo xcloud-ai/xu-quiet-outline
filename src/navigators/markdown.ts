@@ -82,9 +82,10 @@ export class MarkDownNav extends Nav {
 
     toBottom(): void {
         const lines = this.view.data.split("\n");
+        const line = Math.max(0, lines.length - 5);
         const scroll = () => {
             // For some reason, scrolling to last 4 lines gets an error.
-            this.view.setEphemeralState({ line: lines.length - 5 });
+            this.view.setEphemeralState({ line });
         };
 
         scroll();
@@ -190,7 +191,12 @@ function handleCursorChange(docChanged: boolean) {
 }
 
 function currentLine(fromScroll: boolean, isSourcemode: boolean) {
-    const markdownView = (plugin.navigator as MarkDownNav).view;
+    const nav = plugin.navigator;
+    // 导航器可能在防抖回调落地前已被切换/卸载（此时是 DummyNav，view 为 null）
+    if (!(nav instanceof MarkDownNav) || !nav.view) {
+        return 0;
+    }
+    const markdownView = nav.view;
     // there could be no editor on a markdown view when this view is initializing
     if (!markdownView.editor) {
         return 0;
@@ -277,6 +283,12 @@ function _handleScroll(evt: Event) {
         return;
     }
 
+    // 150ms 尾触发可能晚于文件切换：导航器已被换成 DummyNav（view 为 null）
+    const nav = plugin.navigator;
+    if (!(nav instanceof MarkDownNav) || !nav.view) {
+        return;
+    }
+
     if (!plugin.jumping) {
         plugin.jumping = true;
         return;
@@ -293,7 +305,7 @@ function _handleScroll(evt: Event) {
         return;
     }
 
-    const isSourcemode = (plugin.navigator as MarkDownNav).view.getMode() === "source";
+    const isSourcemode = nav.view.getMode() === "source";
 
     const current = currentLine(true, isSourcemode);
     const index = nearestHeading(current);
