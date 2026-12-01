@@ -61,7 +61,7 @@ export class MarkDownNav extends Nav {
         const state = { line, cursor };
 
         void this.plugin.startJumping();
-        plugin.outlineView?.onPosChange(index);
+        plugin.notifyOutlinePosition(index);
 
         window.setTimeout(() => {
             this.view.app.workspace.setActiveLeaf(this.view.leaf, { focus: true });
@@ -186,7 +186,7 @@ function handleCursorChange(docChanged: boolean) {
         const index = nearestHeading(current);
         if (index === undefined) return;
 
-        plugin.outlineView?.onPosChange(index);
+        plugin.notifyOutlinePosition(index);
     }
 }
 
@@ -311,5 +311,5 @@ function _handleScroll(evt: Event) {
     const index = nearestHeading(current);
     if (index === undefined) return;
 
-    plugin.outlineView?.onPosChange(index);
+    plugin.notifyOutlinePosition(index);
 }

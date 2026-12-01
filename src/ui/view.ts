@@ -71,7 +71,7 @@ export class OutlineView extends ItemView {
         // （ResizeObserver 之外再兜一次，覆盖容器尺寸已非 0 但样式刚应用的时序）
         window.requestAnimationFrame(() => this.renderer?.remeasureIfNeeded());
 
-        this.plugin.outlineView = this;
+        this.plugin.registerOutlineView(this);
 
         // 启动时序兜底：面板创建晚于首个 active-fileview-change 时，
         // headers 已就位但展开状态尚未初始化，这里主动走一次文件切换流程
@@ -214,6 +214,12 @@ export class OutlineView extends ItemView {
         this.renderer.measureRow();
         this.updateSliderTitle();
         this.renderer.render();
+        // 自定义字号/行高/行距可能在本帧后才完全生效：双 rAF 强制重测并重绘
+        window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+                this.renderer?.remeasureIfNeeded(true);
+            });
+        });
     }
 
     private resetPanel() {
@@ -347,9 +353,6 @@ export class OutlineView extends ItemView {
         this.renderer?.destroy();
         // 保存当前文件展开记忆
         this.saveMemoryNow();
-        // 多面板并存时，仅当自己是当前注册的面板才清空引用，避免误清其他面板
-        if (this.plugin.outlineView === this) {
-            this.plugin.outlineView = null;
-        }
+        this.plugin.unregisterOutlineView(this);
     }
 }

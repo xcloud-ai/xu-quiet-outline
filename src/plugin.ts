@@ -24,22 +24,35 @@ export default class QuietOutline extends Plugin {
     navigator: Nav = createNav("dummy", this, null);
     // jumping flag: false while a jump-initiated scroll is settling (1s window)
     jumping = true;
-    /** 当前挂载的大纲面板（单面板模型） */
-    outlineView: OutlineView | null = null;
+    /** 当前挂载的大纲面板集合（多面板：侧栏 + 弹窗） */
+    private outlineViews = new Set<OutlineView>();
     /** 延迟兜底清扫定时器（更新后残留重复面板的自愈） */
     private staleSweepTimer = -1;
 
-    /** 遍历所有已挂载的大纲面板（插件更新后可能残留多个，均需刷新） */
+    /** 遍历所有已挂载的大纲面板（多面板均需刷新） */
     forEachOutlineView(cb: (view: OutlineView) => void) {
-        if (this.outlineView) {
-            cb(this.outlineView);
+        if (this.outlineViews.size === 0) {
+            // 防御：集合尚未注册时回退到 workspace 查找
+            for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+                const view = leaf.view;
+                if (view instanceof OutlineView) cb(view);
+            }
             return;
         }
-        // 防御：引用丢失时回退到 workspace 查找
-        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-            const view = leaf.view;
-            if (view instanceof OutlineView) cb(view);
-        }
+        for (const view of this.outlineViews) cb(view);
+    }
+
+    registerOutlineView(view: OutlineView) {
+        this.outlineViews.add(view);
+    }
+
+    unregisterOutlineView(view: OutlineView) {
+        this.outlineViews.delete(view);
+    }
+
+    /** 光标/滚动定位：同步所有面板 */
+    notifyOutlinePosition(index: number) {
+        this.forEachOutlineView((view) => view.onPosChange(index));
     }
 
     allow_scroll = true;
@@ -69,12 +82,6 @@ export default class QuietOutline extends Plugin {
         registerCommands(this);
         this.addSettingTab(new SettingTab(this.app, this));
 
-        // activate outline view on plugin enable when not already open
-        this.app.workspace.onLayoutReady(() => {
-            void this.activateView();
-            void this.saveSettings();
-        });
-
         this.block_scroll = debounceCb(
             () => {
                 this.allow_scroll = false;
@@ -93,12 +100,48 @@ export default class QuietOutline extends Plugin {
                 this.allow_cursor_change = true;
             },
         );
+
+        // activate outline view on plugin enable when not already open
+        this.app.workspace.onLayoutReady(() => {
+            void (async () => {
+                await this.activateView();
+                // 插件启用/重载时没有 active-leaf-change，必须主动绑定当前文件
+                await this.bindCurrentFile();
+                await this.saveSettings();
+            })();
+        });
+    }
+
+    /** 插件启用/重载时主动绑定当前文件，避免依赖 active-leaf-change（否则面板空白） */
+    private async bindCurrentFile() {
+        const activeView = this.app.workspace.getActiveFileView();
+        if (!activeView) return;
+        // 记录初始视图，避免后续首次切文件时重复触发
+        this.prevActiveFileView = activeView;
+        this.prevActiveFile = activeView.file ?? null;
+        this.block_cursor_change();
+        await this.updateNavAndRefresh(activeView.getViewType(), activeView);
+    }
+
+    /** 当前是否深色主题：读 Obsidian 主题配置，避免 css-change 时 body 类名尚未更新 */
+    isDarkTheme(): boolean {
+        const appWithTheme = this.app as unknown as { getTheme?: () => string };
+        const theme =
+            typeof appWithTheme.getTheme === "function"
+                ? appWithTheme.getTheme()
+                : (
+                      this.app.vault as unknown as {
+                          getConfig?: (key: string) => string;
+                      }
+                  ).getConfig?.("theme");
+        if (theme) return theme === "obsidian";
+        return store.dark;
     }
 
     private registerListener() {
         this.registerEvent(
             this.app.workspace.on("css-change", () => {
-                store.dark = activeDocument.body.hasClass("theme-dark");
+                store.dark = this.isDarkTheme();
                 // 主题变化后重算 CSS 变量（彩虹线/主题色/字体）
                 this.forEachOutlineView((view) => view.forceRemakeTree());
             }),
@@ -227,7 +270,7 @@ export default class QuietOutline extends Plugin {
         try {
             await this.navigator.unload();
         } finally {
-            this.outlineView = null;
+            this.outlineViews.clear();
         }
     }
 

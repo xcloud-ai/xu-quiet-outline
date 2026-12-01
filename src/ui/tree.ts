@@ -37,6 +37,7 @@ export class TreeRenderer {
     private selectedIdx = -1;
     private draggingIdx = -1;
     private measured = false; // 行高是否已成功实测（首帧面板可能未布局，测高为 0）
+    private measuredFont = ""; // 上次实测时影响行高的字体样式签名
     private resizeObserver?: ResizeObserver;
     filterText = "";
 
@@ -118,13 +119,32 @@ export class TreeRenderer {
         if (h <= 0) return false;
         this.rowHeight = Math.max(h, 8);
         this.measured = true;
+        this.measuredFont = this.fontSignature();
         return true;
     }
 
-    /** 布局完成后的补测：仅在首帧测高失败、且容器已有尺寸时执行一次 */
-    remeasureIfNeeded() {
-        if (this.measured || this.container.clientHeight <= 0) return;
+    /** 布局完成后的补测：必要条件是容器已有尺寸，且行高未测或字体样式已变化 */
+    remeasureIfNeeded(force = false) {
+        if (this.container.clientHeight <= 0) {
+            // 面板尚未布局：强制重测时清掉标记，等 ResizeObserver 补测
+            if (force) this.measured = false;
+            return;
+        }
+        // 非强制时，已测过且字体样式未变化则跳过
+        if (!force && this.measured && this.fontSignature() === this.measuredFont) return;
         if (this.measureRow()) this.render();
+    }
+
+    /** 影响行高的字体样式签名（样式变化后需要重测行高） */
+    private fontSignature(): string {
+        const cs = getComputedStyle(this.container);
+        return [
+            cs.fontSize,
+            cs.fontFamily,
+            cs.fontWeight,
+            cs.lineHeight,
+            cs.getPropertyValue("--custom-line-gap"),
+        ].join("|");
     }
 
     /** 释放观察器（面板卸载时调用） */

@@ -51,7 +51,7 @@ class Store {
 
     init(plugin: QuietOutline) {
         const { settings } = plugin;
-        this.dark = activeDocument.body.hasClass("theme-dark");
+        this.dark = plugin.isDarkTheme();
         this.dragModify = settings.drag_modify;
         this.theme.patchColor = settings.patch_color;
         this.theme.primaryColorLight = settings.primary_color_light;
